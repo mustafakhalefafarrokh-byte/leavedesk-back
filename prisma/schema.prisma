@@ -1,0 +1,84 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  admin
+  employee
+}
+
+enum LeaveRequestStatus {
+  pending
+  approved
+  rejected
+  cancelled
+}
+
+model User {
+  id                 String         @id @default(cuid())
+  name               String
+  email              String         @unique
+  passwordHash       String
+  role               Role
+  isActive           Boolean        @default(true)
+  mustChangePassword Boolean        @default(false)
+  createdAt          DateTime       @default(now())
+  updatedAt          DateTime       @updatedAt
+  balances           UserBalance[]
+  leaveRequests      LeaveRequest[] @relation("EmployeeRequests")
+  reviewedRequests   LeaveRequest[] @relation("ReviewedBy")
+}
+
+model LeaveType {
+  id          String         @id @default(cuid())
+  typeName    String         @unique
+  defaultDays Int
+  isActive    Boolean        @default(true)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+  balances    UserBalance[]
+  requests    LeaveRequest[]
+}
+
+model UserBalance {
+  id          String    @id @default(cuid())
+  userId      String
+  leaveTypeId String
+  totalDays   Int
+  usedDays    Int       @default(0)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  user        User      @relation(fields: [userId], references: [id])
+  leaveType   LeaveType @relation(fields: [leaveTypeId], references: [id])
+
+  @@unique([userId, leaveTypeId])
+  @@index([userId])
+}
+
+model LeaveRequest {
+  id               String             @id @default(cuid())
+  userId           String
+  leaveTypeId      String
+  startDate        DateTime
+  endDate          DateTime
+  requestedDays    Int
+  status           LeaveRequestStatus @default(pending)
+  reason           String?
+  rejectionReason  String?
+  reviewedById     String?
+  reviewedAt       DateTime?
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+  user             User               @relation("EmployeeRequests", fields: [userId], references: [id])
+  leaveType        LeaveType          @relation(fields: [leaveTypeId], references: [id])
+  reviewedBy       User?              @relation("ReviewedBy", fields: [reviewedById], references: [id])
+
+  @@index([userId])
+  @@index([status])
+  @@index([startDate, endDate])
+}
