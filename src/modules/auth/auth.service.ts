@@ -6,12 +6,12 @@ import { hashPassword, verifyPassword } from '../../utils/passwords.js';
 export async function login(email: string, password: string) {
   const user = await prisma.user.findUnique({ where: { email: email.toLowerCase() } });
   if (!user || !user.isActive) {
-    throw new AppError('Invalid email or password', 401);
+    throw new AppError('البريد الإلكتروني أو كلمة المرور غير صحيحة', 401);
   }
 
   const ok = await verifyPassword(password, user.passwordHash);
   if (!ok) {
-    throw new AppError('Invalid email or password', 401);
+    throw new AppError('البريد الإلكتروني أو كلمة المرور غير صحيحة', 401);
   }
 
   const token = signToken({ sub: user.id, role: user.role });
@@ -31,12 +31,12 @@ export async function login(email: string, password: string) {
 export async function changePassword(userId: string, currentPassword: string, newPassword: string) {
   const user = await prisma.user.findUnique({ where: { id: userId } });
   if (!user || !user.isActive) {
-    throw new AppError('User not found', 404);
+    throw new AppError('المستخدم غير موجود', 404);
   }
 
   const ok = await verifyPassword(currentPassword, user.passwordHash);
   if (!ok) {
-    throw new AppError('Current password is incorrect', 400);
+    throw new AppError('كلمة المرور الحالية غير صحيحة', 400);
   }
 
   const passwordHash = await hashPassword(newPassword);

@@ -1,4 +1,4 @@
-import type { LeaveRequestStatus, Prisma } from '@prisma/client';
+import type { LeaveRequestStatus, Prisma, Role } from '@prisma/client';
 import { prisma } from '../../lib/prisma.js';
 import { AppError } from '../../middleware/errorHandler.js';
 import {
@@ -22,7 +22,7 @@ function serializeRequest(request: {
   reviewedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
-  user?: { id: string; name: string; email: string };
+  user?: { id: string; name: string; email: string; managedById?: string | null };
   leaveType?: { id: string; typeName: string };
   reviewedBy?: { id: string; name: string } | null;
 }) {
@@ -42,8 +42,10 @@ function serializeRequest(request: {
     updatedAt: request.updatedAt,
     employeeName: request.user?.name,
     employeeEmail: request.user?.email,
+    managedById: request.user?.managedById ?? null,
     leaveTypeName: request.leaveType?.typeName,
     reviewerName: request.reviewedBy?.name ?? null,
+    canReview: false as boolean,
   };
 }
 
@@ -59,29 +61,24 @@ async function assertNoOverlap(userId: string, start: Date, end: Date, excludeId
   });
 
   if (overlap) {
-    throw new AppError('This date range overlaps an existing pending or approved request', 400);
+    throw new AppError('تتداخل هذه الفترة مع طلب معلّق أو معتمد', 400);
   }
 }
 
-export async function listMyRequests(userId: string) {
-  const rows = await prisma.leaveRequest.findMany({
-    where: { userId },
-    include: { leaveType: true },
-    orderBy: { createdAt: 'desc' },
-  });
-  return rows.map(serializeRequest);
-}
-
-export async function listAllRequests(filters: {
+function buildFilterWhere(filters: {
   status?: LeaveRequestStatus;
   userId?: string;
   from?: string;
   to?: string;
-}) {
+  managedById?: string;
+}): Prisma.LeaveRequestWhereInput {
   const where: Prisma.LeaveRequestWhereInput = {};
 
   if (filters.status) where.status = filters.status;
   if (filters.userId) where.userId = filters.userId;
+  if (filters.managedById) {
+    where.user = { managedById: filters.managedById };
+  }
 
   if (filters.from || filters.to) {
     where.AND = [];
@@ -97,17 +94,60 @@ export async function listAllRequests(filters: {
     }
   }
 
+  return where;
+}
+
+export async function listMyRequests(userId: string) {
   const rows = await prisma.leaveRequest.findMany({
-    where,
+    where: { userId },
+    include: { leaveType: true },
+    orderBy: { createdAt: 'desc' },
+  });
+  return rows.map(serializeRequest);
+}
+
+/** Team requests the actor can manage (approve/reject). */
+export async function listTeamRequests(
+  actorId: string,
+  filters: { status?: LeaveRequestStatus; userId?: string; from?: string; to?: string },
+) {
+  const rows = await prisma.leaveRequest.findMany({
+    where: buildFilterWhere({ ...filters, managedById: actorId }),
     include: {
-      user: { select: { id: true, name: true, email: true } },
+      user: { select: { id: true, name: true, email: true, managedById: true } },
       leaveType: true,
       reviewedBy: { select: { id: true, name: true } },
     },
     orderBy: { createdAt: 'desc' },
   });
 
-  return rows.map(serializeRequest);
+  return rows.map((r) => ({ ...serializeRequest(r), canReview: true }));
+}
+
+/** Manager company-wide view (read-only). */
+export async function listAllRequests(
+  actorId: string,
+  actorRole: Role,
+  filters: { status?: LeaveRequestStatus; userId?: string; from?: string; to?: string },
+) {
+  if (actorRole !== 'manager') {
+    throw new AppError('غير مصرح', 403);
+  }
+
+  const rows = await prisma.leaveRequest.findMany({
+    where: buildFilterWhere(filters),
+    include: {
+      user: { select: { id: true, name: true, email: true, managedById: true } },
+      leaveType: true,
+      reviewedBy: { select: { id: true, name: true } },
+    },
+    orderBy: { createdAt: 'desc' },
+  });
+
+  return rows.map((r) => ({
+    ...serializeRequest(r),
+    canReview: r.user.managedById === actorId,
+  }));
 }
 
 export async function createRequest(
@@ -119,37 +159,37 @@ export async function createRequest(
   const today = todayUtcDateOnly();
 
   if (start < today) {
-    throw new AppError('Start date cannot be in the past', 400);
+    throw new AppError('لا يمكن أن يكون تاريخ البداية في الماضي', 400);
   }
 
   let requestedDays: number;
   try {
     requestedDays = calculateLeaveDays(start, end);
   } catch {
-    throw new AppError('Invalid date range', 400);
+    throw new AppError('نطاق التاريخ غير صالح', 400);
   }
 
   if (requestedDays <= 0) {
-    throw new AppError('Requested days must be at least 1 working day (weekends are excluded)', 400);
+    throw new AppError('يجب أن يكون عدد أيام الإجازة يوم عمل واحداً على الأقل (تُستثنى عطلة نهاية الأسبوع)', 400);
   }
 
   const leaveType = await prisma.leaveType.findFirst({
     where: { id: input.leaveTypeId, isActive: true },
   });
   if (!leaveType) {
-    throw new AppError('Leave type not found or inactive', 404);
+    throw new AppError('نوع الإجازة غير موجود أو غير نشط', 404);
   }
 
   const balance = await prisma.userBalance.findUnique({
     where: { userId_leaveTypeId: { userId, leaveTypeId: leaveType.id } },
   });
   if (!balance) {
-    throw new AppError('No leave balance found for this leave type', 400);
+    throw new AppError('نوع الإجازة غير مخصص لك', 400);
   }
 
   const remaining = balance.totalDays - balance.usedDays;
   if (requestedDays > remaining) {
-    throw new AppError(`Insufficient balance. Remaining: ${remaining} day(s)`, 400);
+    throw new AppError(`الرصيد غير كافٍ. المتبقي: ${remaining} يوم`, 400);
   }
 
   await assertNoOverlap(userId, start, end);
@@ -177,10 +217,10 @@ export async function cancelRequest(userId: string, requestId: string) {
   });
 
   if (!request) {
-    throw new AppError('Leave request not found', 404);
+    throw new AppError('طلب الإجازة غير موجود', 404);
   }
   if (request.status !== 'pending') {
-    throw new AppError('Only pending requests can be cancelled', 400);
+    throw new AppError('يمكن إلغاء الطلبات المعلّقة فقط', 400);
   }
 
   const updated = await prisma.leaveRequest.update({
@@ -192,7 +232,21 @@ export async function cancelRequest(userId: string, requestId: string) {
   return serializeRequest(updated);
 }
 
-export async function approveRequest(adminId: string, requestId: string) {
+async function assertCanReview(actorId: string, requestId: string) {
+  const request = await prisma.leaveRequest.findUnique({
+    where: { id: requestId },
+    include: { user: true, leaveType: true },
+  });
+  if (!request) {
+    throw new AppError('طلب الإجازة غير موجود', 404);
+  }
+  if (request.user.managedById !== actorId) {
+    throw new AppError('يمكنك مراجعة طلبات موظفيك فقط', 403);
+  }
+  return request;
+}
+
+export async function approveRequest(actorId: string, requestId: string) {
   return prisma.$transaction(async (tx) => {
     const request = await tx.leaveRequest.findUnique({
       where: { id: requestId },
@@ -200,10 +254,13 @@ export async function approveRequest(adminId: string, requestId: string) {
     });
 
     if (!request) {
-      throw new AppError('Leave request not found', 404);
+      throw new AppError('طلب الإجازة غير موجود', 404);
+    }
+    if (request.user.managedById !== actorId) {
+      throw new AppError('يمكنك اعتماد طلبات موظفيك فقط', 403);
     }
     if (request.status !== 'pending') {
-      throw new AppError('Only pending requests can be approved', 400);
+      throw new AppError('يمكن اعتماد الطلبات المعلّقة فقط', 400);
     }
 
     const balance = await tx.userBalance.findUnique({
@@ -216,12 +273,12 @@ export async function approveRequest(adminId: string, requestId: string) {
     });
 
     if (!balance) {
-      throw new AppError('Employee balance not found', 400);
+      throw new AppError('رصيد الموظف غير موجود', 400);
     }
 
     const remaining = balance.totalDays - balance.usedDays;
     if (request.requestedDays > remaining) {
-      throw new AppError(`Insufficient balance to approve. Remaining: ${remaining} day(s)`, 400);
+      throw new AppError(`الرصيد غير كافٍ للاعتماد. المتبقي: ${remaining} يوم`, 400);
     }
 
     await tx.userBalance.update({
@@ -233,28 +290,30 @@ export async function approveRequest(adminId: string, requestId: string) {
       where: { id: requestId },
       data: {
         status: 'approved',
-        reviewedById: adminId,
+        reviewedById: actorId,
         reviewedAt: new Date(),
         rejectionReason: null,
       },
       include: {
         leaveType: true,
-        user: { select: { id: true, name: true, email: true } },
+        user: { select: { id: true, name: true, email: true, managedById: true } },
         reviewedBy: { select: { id: true, name: true } },
       },
     });
 
-    return serializeRequest(updated);
+    return { ...serializeRequest(updated), canReview: true };
   });
 }
 
-export async function rejectRequest(adminId: string, requestId: string, rejectionReason?: string) {
+export async function rejectRequest(actorId: string, requestId: string, rejectionReason?: string) {
+  await assertCanReview(actorId, requestId);
+
   const request = await prisma.leaveRequest.findUnique({ where: { id: requestId } });
   if (!request) {
-    throw new AppError('Leave request not found', 404);
+    throw new AppError('طلب الإجازة غير موجود', 404);
   }
   if (request.status !== 'pending') {
-    throw new AppError('Only pending requests can be rejected', 400);
+    throw new AppError('يمكن رفض الطلبات المعلّقة فقط', 400);
   }
 
   const updated = await prisma.leaveRequest.update({
@@ -262,15 +321,15 @@ export async function rejectRequest(adminId: string, requestId: string, rejectio
     data: {
       status: 'rejected',
       rejectionReason: rejectionReason?.trim() || null,
-      reviewedById: adminId,
+      reviewedById: actorId,
       reviewedAt: new Date(),
     },
     include: {
       leaveType: true,
-      user: { select: { id: true, name: true, email: true } },
+      user: { select: { id: true, name: true, email: true, managedById: true } },
       reviewedBy: { select: { id: true, name: true } },
     },
   });
 
-  return serializeRequest(updated);
+  return { ...serializeRequest(updated), canReview: true };
 }

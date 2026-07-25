@@ -15,27 +15,12 @@ export async function listActiveLeaveTypes() {
 export async function createLeaveType(typeName: string, defaultDays: number) {
   const existing = await prisma.leaveType.findUnique({ where: { typeName } });
   if (existing) {
-    throw new AppError('Leave type name already exists', 409);
+    throw new AppError('اسم نوع الإجازة موجود مسبقاً', 409);
   }
 
-  return prisma.$transaction(async (tx) => {
-    const leaveType = await tx.leaveType.create({
-      data: { typeName, defaultDays },
-    });
-
-    const users = await tx.user.findMany({ select: { id: true } });
-    if (users.length > 0) {
-      await tx.userBalance.createMany({
-        data: users.map((u) => ({
-          userId: u.id,
-          leaveTypeId: leaveType.id,
-          totalDays: defaultDays,
-          usedDays: 0,
-        })),
-      });
-    }
-
-    return leaveType;
+  // Do not auto-assign to all employees — assignment happens per employee
+  return prisma.leaveType.create({
+    data: { typeName, defaultDays },
   });
 }
 
@@ -45,13 +30,13 @@ export async function updateLeaveType(
 ) {
   const current = await prisma.leaveType.findUnique({ where: { id } });
   if (!current) {
-    throw new AppError('Leave type not found', 404);
+    throw new AppError('نوع الإجازة غير موجود', 404);
   }
 
   if (data.typeName && data.typeName !== current.typeName) {
     const clash = await prisma.leaveType.findUnique({ where: { typeName: data.typeName } });
     if (clash) {
-      throw new AppError('Leave type name already exists', 409);
+      throw new AppError('اسم نوع الإجازة موجود مسبقاً', 409);
     }
   }
 
@@ -74,7 +59,7 @@ export async function deleteLeaveType(id: string) {
   });
 
   if (!leaveType) {
-    throw new AppError('Leave type not found', 404);
+    throw new AppError('نوع الإجازة غير موجود', 404);
   }
 
   const inUse = leaveType._count.requests > 0 || leaveType._count.balances > 0;

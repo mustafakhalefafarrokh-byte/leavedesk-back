@@ -1,78 +1,32 @@
-# Backend
+# الخلفية (Backend)
 
-Express API and database for LeaveDesk.
+واجهة Express + Prisma + PostgreSQL لمكتب الإجازات.
 
-## Stack
+## الأدوار
 
-- Node.js + Express + TypeScript
-- Prisma ORM
-- PostgreSQL (Neon free tier)
-- JWT auth (HTTP-only cookies)
-- Zod validation
+- `manager` — المدير
+- `branch_head` — رئيس فرع المحافظة
+- `employee` — موظف تابع لـ `managedById`
 
-## Setup
-
-1. Create a free Neon DB and copy the connection string.  
-2. Put it in `.env` as `DATABASE_URL`.
-
-From repo root:
+## التشغيل
 
 ```bash
-npm install --prefix backend
-cd backend
+npm install
 npx prisma migrate deploy
 npm run db:seed
 npm run dev
 ```
 
-API runs at **http://localhost:4000**
+## البذرة
 
-## Environment
+| الدور | البريد | كلمة المرور |
+|------|--------|-------------|
+| المدير | `manager@company.com` | `Manager123!` |
+| رئيس فرع | `branch@company.com` | `Branch123!` |
+| موظف الفرع | `employee@company.com` | `Employee123!` |
+| موظف المدير | `emp-manager@company.com` | `Employee123!` |
 
-Copy `.env.example` to `.env`:
+## النشر على Railway
 
-```env
-DATABASE_URL="postgresql://USER:PASSWORD@HOST/neondb?sslmode=require"
-JWT_SECRET="change-me"
-CLIENT_ORIGIN="http://localhost:5173"
-PORT=4000
-NODE_ENV=development
-```
-
-## Scripts
-
-| Command | Description |
-|---------|-------------|
-| `npm run dev` | Start API with hot reload |
-| `npm run build` | Compile TypeScript |
-| `npm start` | Run compiled `dist/` |
-| `npm run db:migrate` | Apply migrations |
-| `npm run db:seed` | Seed admin + demo employee |
-| `npm test` | Leave-day unit tests |
-
-## Seed accounts
-
-| Role | Email | Password |
-|------|-------|----------|
-| Admin | `admin@company.com` | `Admin123!` |
-| Employee | `employee@company.com` | `Employee123!` |
-
-## Structure
-
-```text
-prisma/            # Schema, migrations, seed
-src/
-├── middleware/    # Auth + errors
-├── modules/       # auth, users, leaveTypes, leaveRequests, dashboard
-├── utils/         # JWT, passwords, leave days
-└── lib/           # Prisma client
-```
-
-## Database
-
-PostgreSQL via Prisma. Free host guide: [../docs/DEPLOY.md](../docs/DEPLOY.md)
-
-## Related
-
-- Frontend: [../frontend/README.md](../frontend/README.md)
-- Docs: [../docs/README.md](../docs/README.md)
+بعد الدفع: migrate + seed يعملان من أمر البدء.  
+راجع [../docs/DEPLOY.md](../docs/DEPLOY.md).

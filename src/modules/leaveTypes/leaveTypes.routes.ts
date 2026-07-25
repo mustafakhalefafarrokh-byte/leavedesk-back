@@ -5,11 +5,12 @@ import * as leaveTypesService from './leaveTypes.service.js';
 
 export const leaveTypesRouter = Router();
 
+// Active types for employee form / supervisors assigning types
 leaveTypesRouter.get(
   '/active',
   authenticate,
   requirePasswordChanged,
-  requireRole('employee', 'admin'),
+  requireRole('employee', 'manager', 'branch_head'),
   async (_req, res, next) => {
     try {
       const types = await leaveTypesService.listActiveLeaveTypes();
@@ -20,7 +21,7 @@ leaveTypesRouter.get(
   },
 );
 
-leaveTypesRouter.get('/', authenticate, requirePasswordChanged, requireRole('admin'), async (_req, res, next) => {
+leaveTypesRouter.get('/', authenticate, requirePasswordChanged, requireRole('manager'), async (_req, res, next) => {
   try {
     const types = await leaveTypesService.listLeaveTypes();
     res.json({ leaveTypes: types });
@@ -29,7 +30,7 @@ leaveTypesRouter.get('/', authenticate, requirePasswordChanged, requireRole('adm
   }
 });
 
-leaveTypesRouter.post('/', authenticate, requirePasswordChanged, requireRole('admin'), async (req, res, next) => {
+leaveTypesRouter.post('/', authenticate, requirePasswordChanged, requireRole('manager'), async (req, res, next) => {
   try {
     const body = createLeaveTypeSchema.parse(req.body);
     const leaveType = await leaveTypesService.createLeaveType(body.typeName, body.defaultDays);
@@ -39,7 +40,7 @@ leaveTypesRouter.post('/', authenticate, requirePasswordChanged, requireRole('ad
   }
 });
 
-leaveTypesRouter.patch('/:id', authenticate, requirePasswordChanged, requireRole('admin'), async (req, res, next) => {
+leaveTypesRouter.patch('/:id', authenticate, requirePasswordChanged, requireRole('manager'), async (req, res, next) => {
   try {
     const body = updateLeaveTypeSchema.parse(req.body);
     const leaveType = await leaveTypesService.updateLeaveType(req.params.id, body);
@@ -49,7 +50,7 @@ leaveTypesRouter.patch('/:id', authenticate, requirePasswordChanged, requireRole
   }
 });
 
-leaveTypesRouter.delete('/:id', authenticate, requirePasswordChanged, requireRole('admin'), async (req, res, next) => {
+leaveTypesRouter.delete('/:id', authenticate, requirePasswordChanged, requireRole('manager'), async (req, res, next) => {
   try {
     const result = await leaveTypesService.deleteLeaveType(req.params.id);
     res.json(result);

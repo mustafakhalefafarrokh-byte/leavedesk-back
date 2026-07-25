@@ -6,7 +6,7 @@ import { authRouter } from './modules/auth/auth.routes.js';
 import { dashboardRouter } from './modules/dashboard/dashboard.routes.js';
 import { leaveRequestsRouter } from './modules/leaveRequests/leaveRequests.routes.js';
 import { leaveTypesRouter } from './modules/leaveTypes/leaveTypes.routes.js';
-import { balancesRouter, employeesRouter } from './modules/users/users.routes.js';
+import { balancesRouter, branchHeadsRouter, employeesRouter } from './modules/users/users.routes.js';
 
 export function createApp() {
   const app = express();
@@ -32,6 +32,7 @@ export function createApp() {
   app.use('/api/dashboard', dashboardRouter);
   app.use('/api/leave-types', leaveTypesRouter);
   app.use('/api/employees', employeesRouter);
+  app.use('/api/branch-heads', branchHeadsRouter);
   app.use('/api/balances', balancesRouter);
   app.use('/api/leave-requests', leaveRequestsRouter);
 

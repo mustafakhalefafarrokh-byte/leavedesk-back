@@ -8,7 +8,8 @@ datasource db {
 }
 
 enum Role {
-  admin
+  manager
+  branch_head
   employee
 }
 
@@ -27,11 +28,17 @@ model User {
   role               Role
   isActive           Boolean        @default(true)
   mustChangePassword Boolean        @default(false)
+  managedById        String?
   createdAt          DateTime       @default(now())
   updatedAt          DateTime       @updatedAt
+  managedBy          User?          @relation("ManagedEmployees", fields: [managedById], references: [id])
+  employees          User[]         @relation("ManagedEmployees")
   balances           UserBalance[]
   leaveRequests      LeaveRequest[] @relation("EmployeeRequests")
   reviewedRequests   LeaveRequest[] @relation("ReviewedBy")
+
+  @@index([managedById])
+  @@index([role])
 }
 
 model LeaveType {
@@ -61,22 +68,22 @@ model UserBalance {
 }
 
 model LeaveRequest {
-  id               String             @id @default(cuid())
-  userId           String
-  leaveTypeId      String
-  startDate        DateTime
-  endDate          DateTime
-  requestedDays    Int
-  status           LeaveRequestStatus @default(pending)
-  reason           String?
-  rejectionReason  String?
-  reviewedById     String?
-  reviewedAt       DateTime?
-  createdAt        DateTime           @default(now())
-  updatedAt        DateTime           @updatedAt
-  user             User               @relation("EmployeeRequests", fields: [userId], references: [id])
-  leaveType        LeaveType          @relation(fields: [leaveTypeId], references: [id])
-  reviewedBy       User?              @relation("ReviewedBy", fields: [reviewedById], references: [id])
+  id              String             @id @default(cuid())
+  userId          String
+  leaveTypeId     String
+  startDate       DateTime
+  endDate         DateTime
+  requestedDays   Int
+  status          LeaveRequestStatus @default(pending)
+  reason          String?
+  rejectionReason String?
+  reviewedById    String?
+  reviewedAt      DateTime?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  user            User               @relation("EmployeeRequests", fields: [userId], references: [id])
+  leaveType       LeaveType          @relation(fields: [leaveTypeId], references: [id])
+  reviewedBy      User?              @relation("ReviewedBy", fields: [reviewedById], references: [id])
 
   @@index([userId])
   @@index([status])

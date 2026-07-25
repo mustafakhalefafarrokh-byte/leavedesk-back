@@ -25,14 +25,14 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
   try {
     const token = req.cookies?.token as string | undefined;
     if (!token) {
-      throw new AppError('Authentication required', 401);
+      throw new AppError('يلزم تسجيل الدخول', 401);
     }
 
     const payload = verifyToken(token);
     const user = await prisma.user.findUnique({ where: { id: payload.sub } });
 
     if (!user || !user.isActive) {
-      throw new AppError('Authentication required', 401);
+      throw new AppError('يلزم تسجيل الدخول', 401);
     }
 
     req.user = {
@@ -50,18 +50,18 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
       next(err);
       return;
     }
-    next(new AppError('Invalid or expired session', 401));
+    next(new AppError('جلسة غير صالحة أو منتهية', 401));
   }
 }
 
 export function requireRole(...roles: Role[]) {
   return (req: Request, _res: Response, next: NextFunction) => {
     if (!req.user) {
-      next(new AppError('Authentication required', 401));
+      next(new AppError('يلزم تسجيل الدخول', 401));
       return;
     }
     if (!roles.includes(req.user.role)) {
-      next(new AppError('Forbidden', 403));
+      next(new AppError('غير مصرح', 403));
       return;
     }
     next();
@@ -70,8 +70,12 @@ export function requireRole(...roles: Role[]) {
 
 export function requirePasswordChanged(req: Request, _res: Response, next: NextFunction) {
   if (req.user?.mustChangePassword) {
-    next(new AppError('Password change required', 403));
+    next(new AppError('يجب تغيير كلمة المرور', 403));
     return;
   }
   next();
+}
+
+export function isSupervisor(role: Role) {
+  return role === 'manager' || role === 'branch_head';
 }

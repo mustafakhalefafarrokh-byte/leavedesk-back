@@ -13,11 +13,31 @@ leaveRequestsRouter.get(
   '/all',
   authenticate,
   requirePasswordChanged,
-  requireRole('admin'),
+  requireRole('manager'),
   async (req, res, next) => {
     try {
       const query = adminListQuerySchema.parse(req.query);
-      const leaveRequests = await leaveRequestsService.listAllRequests(query);
+      const leaveRequests = await leaveRequestsService.listAllRequests(
+        req.user!.id,
+        req.user!.role,
+        query,
+      );
+      res.json({ leaveRequests });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+leaveRequestsRouter.get(
+  '/team',
+  authenticate,
+  requirePasswordChanged,
+  requireRole('manager', 'branch_head'),
+  async (req, res, next) => {
+    try {
+      const query = adminListQuerySchema.parse(req.query);
+      const leaveRequests = await leaveRequestsService.listTeamRequests(req.user!.id, query);
       res.json({ leaveRequests });
     } catch (err) {
       next(err);
@@ -75,7 +95,7 @@ leaveRequestsRouter.post(
   '/:id/approve',
   authenticate,
   requirePasswordChanged,
-  requireRole('admin'),
+  requireRole('manager', 'branch_head'),
   async (req, res, next) => {
     try {
       const leaveRequest = await leaveRequestsService.approveRequest(req.user!.id, req.params.id);
@@ -90,7 +110,7 @@ leaveRequestsRouter.post(
   '/:id/reject',
   authenticate,
   requirePasswordChanged,
-  requireRole('admin'),
+  requireRole('manager', 'branch_head'),
   async (req, res, next) => {
     try {
       const body = rejectLeaveRequestSchema.parse(req.body ?? {});

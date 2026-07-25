@@ -8,20 +8,34 @@ dashboardRouter.get(
   '/stats',
   authenticate,
   requirePasswordChanged,
-  requireRole('admin'),
-  async (_req, res, next) => {
+  requireRole('manager', 'branch_head'),
+  async (req, res, next) => {
     try {
-      const [approved, pending, rejected] = await Promise.all([
-        prisma.leaveRequest.count({ where: { status: 'approved' } }),
-        prisma.leaveRequest.count({ where: { status: 'pending' } }),
-        prisma.leaveRequest.count({ where: { status: 'rejected' } }),
+      const scopeAll = req.query.scope === 'all' && req.user!.role === 'manager';
+      const where = scopeAll ? {} : { user: { managedById: req.user!.id } };
+
+      const [approved, pending, rejected, employees] = await Promise.all([
+        prisma.leaveRequest.count({ where: { ...where, status: 'approved' } }),
+        prisma.leaveRequest.count({ where: { ...where, status: 'pending' } }),
+        prisma.leaveRequest.count({ where: { ...where, status: 'rejected' } }),
+        scopeAll
+          ? prisma.user.count({ where: { role: 'employee' } })
+          : prisma.user.count({ where: { role: 'employee', managedById: req.user!.id } }),
       ]);
+
+      const branchHeads =
+        req.user!.role === 'manager'
+          ? await prisma.user.count({ where: { role: 'branch_head' } })
+          : undefined;
 
       res.json({
         stats: {
           approved,
           pending,
           rejected,
+          employees,
+          branchHeads,
+          scope: scopeAll ? 'all' : 'team',
         },
       });
     } catch (err) {
