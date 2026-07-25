@@ -1,7 +1,11 @@
 import cookieParser from 'cookie-parser';
 import cors from 'cors';
 import express from 'express';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { errorHandler } from './middleware/errorHandler.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 import { authRouter } from './modules/auth/auth.routes.js';
 import { dashboardRouter } from './modules/dashboard/dashboard.routes.js';
 import { leaveRequestsRouter } from './modules/leaveRequests/leaveRequests.routes.js';
@@ -23,6 +27,7 @@ export function createApp() {
   );
   app.use(express.json());
   app.use(cookieParser());
+  app.use('/brand', express.static(path.join(__dirname, '../public/brand')));
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, service: 'leave-management-api' });
