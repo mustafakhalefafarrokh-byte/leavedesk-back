@@ -18,7 +18,6 @@ export async function createLeaveType(typeName: string, defaultDays: number) {
     throw new AppError('اسم نوع الإجازة موجود مسبقاً', 409);
   }
 
-  // Do not auto-assign to all employees — assignment happens per employee
   return prisma.leaveType.create({
     data: { typeName, defaultDays },
   });
@@ -54,7 +53,8 @@ export async function deleteLeaveType(id: string) {
   const leaveType = await prisma.leaveType.findUnique({
     where: { id },
     include: {
-      _count: { select: { requests: true, balances: true } },
+      balances: true,
+      _count: { select: { requests: true } },
     },
   });
 
@@ -62,14 +62,33 @@ export async function deleteLeaveType(id: string) {
     throw new AppError('نوع الإجازة غير موجود', 404);
   }
 
-  const inUse = leaveType._count.requests > 0 || leaveType._count.balances > 0;
-  if (inUse) {
-    return prisma.leaveType.update({
+  const hasRequests = leaveType._count.requests > 0;
+  const usedBalances = leaveType.balances.filter((b) => b.usedDays > 0);
+
+  // History exists → soft-disable only (preserve records)
+  if (hasRequests || usedBalances.length > 0) {
+    const updated = await prisma.leaveType.update({
       where: { id },
       data: { isActive: false },
     });
+    return {
+      deleted: false,
+      disabled: true,
+      leaveType: updated,
+      message: 'لا يمكن الحذف النهائي لوجود سجلات مرتبطة. تم تعطيل النوع بدلاً من ذلك.',
+    };
   }
 
-  await prisma.leaveType.delete({ where: { id } });
-  return { deleted: true, id };
+  // Unused balances only → remove them then hard-delete
+  await prisma.$transaction(async (tx) => {
+    await tx.userBalance.deleteMany({ where: { leaveTypeId: id } });
+    await tx.leaveType.delete({ where: { id } });
+  });
+
+  return {
+    deleted: true,
+    disabled: false,
+    id,
+    message: 'تم حذف نوع الإجازة نهائياً.',
+  };
 }
