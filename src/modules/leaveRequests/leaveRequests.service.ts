@@ -1,4 +1,5 @@
 import type { LeaveRequestStatus, Prisma, Role } from '@prisma/client';
+import ExcelJS from 'exceljs';
 import { prisma } from '../../lib/prisma.js';
 import { AppError } from '../../middleware/errorHandler.js';
 import {
@@ -7,6 +8,13 @@ import {
   toDateOnlyString,
   todayUtcDateOnly,
 } from '../../utils/leaveDays.js';
+
+const statusAr: Record<LeaveRequestStatus, string> = {
+  pending: 'معلّق',
+  approved: 'معتمد',
+  rejected: 'مرفوض',
+  cancelled: 'ملغى',
+};
 
 function serializeRequest(request: {
   id: string;
@@ -22,7 +30,13 @@ function serializeRequest(request: {
   reviewedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
-  user?: { id: string; name: string; email: string; managedById?: string | null };
+  user?: {
+    id: string;
+    name: string;
+    username?: string;
+    email: string | null;
+    managedById?: string | null;
+  };
   leaveType?: { id: string; typeName: string };
   reviewedBy?: { id: string; name: string } | null;
 }) {
@@ -40,14 +54,24 @@ function serializeRequest(request: {
     reviewedAt: request.reviewedAt,
     createdAt: request.createdAt,
     updatedAt: request.updatedAt,
+    requestDate: toDateOnlyString(request.createdAt),
     employeeName: request.user?.name,
-    employeeEmail: request.user?.email,
+    employeeUsername: request.user?.username,
+    employeeEmail: request.user?.email ?? null,
     managedById: request.user?.managedById ?? null,
     leaveTypeName: request.leaveType?.typeName,
     reviewerName: request.reviewedBy?.name ?? null,
     canReview: false as boolean,
   };
 }
+
+const userSelect = {
+  id: true,
+  name: true,
+  username: true,
+  email: true,
+  managedById: true,
+} as const;
 
 async function assertNoOverlap(userId: string, start: Date, end: Date, excludeId?: string) {
   const overlap = await prisma.leaveRequest.findFirst({
@@ -106,25 +130,26 @@ export async function listMyRequests(userId: string) {
   return rows.map(serializeRequest);
 }
 
-/** Team requests the actor can manage (approve/reject). */
+/** Team requests scoped to the admin who owns the team. */
 export async function listTeamRequests(
-  actorId: string,
+  teamOwnerId: string,
   filters: { status?: LeaveRequestStatus; userId?: string; from?: string; to?: string },
+  canReview: boolean,
 ) {
   const rows = await prisma.leaveRequest.findMany({
-    where: buildFilterWhere({ ...filters, managedById: actorId }),
+    where: buildFilterWhere({ ...filters, managedById: teamOwnerId }),
     include: {
-      user: { select: { id: true, name: true, email: true, managedById: true } },
+      user: { select: userSelect },
       leaveType: true,
       reviewedBy: { select: { id: true, name: true } },
     },
     orderBy: { createdAt: 'desc' },
   });
 
-  return rows.map((r) => ({ ...serializeRequest(r), canReview: true }));
+  return rows.map((r) => ({ ...serializeRequest(r), canReview }));
 }
 
-/** Manager company-wide view (read-only). */
+/** Manager company-wide view (read-only for other teams). */
 export async function listAllRequests(
   actorId: string,
   actorRole: Role,
@@ -137,7 +162,7 @@ export async function listAllRequests(
   const rows = await prisma.leaveRequest.findMany({
     where: buildFilterWhere(filters),
     include: {
-      user: { select: { id: true, name: true, email: true, managedById: true } },
+      user: { select: userSelect },
       leaveType: true,
       reviewedBy: { select: { id: true, name: true } },
     },
@@ -148,6 +173,51 @@ export async function listAllRequests(
     ...serializeRequest(r),
     canReview: r.user.managedById === actorId,
   }));
+}
+
+export async function exportRequestsXlsx(
+  rows: ReturnType<typeof serializeRequest>[],
+  sheetName: string,
+) {
+  const workbook = new ExcelJS.Workbook();
+  workbook.creator = 'LeaveDesk';
+  const sheet = workbook.addWorksheet(sheetName);
+
+  sheet.columns = [
+    { header: 'الموظف', key: 'employeeName', width: 22 },
+    { header: 'اسم المستخدم', key: 'employeeUsername', width: 18 },
+    { header: 'نوع الإجازة', key: 'leaveTypeName', width: 18 },
+    { header: 'تاريخ الطلب', key: 'requestDate', width: 14 },
+    { header: 'من', key: 'startDate', width: 12 },
+    { header: 'إلى', key: 'endDate', width: 12 },
+    { header: 'الأيام', key: 'requestedDays', width: 10 },
+    { header: 'الحالة', key: 'status', width: 12 },
+    { header: 'السبب', key: 'reason', width: 24 },
+    { header: 'سبب الرفض', key: 'rejectionReason', width: 24 },
+    { header: 'المراجع', key: 'reviewerName', width: 18 },
+  ];
+
+  sheet.getRow(1).font = { bold: true };
+  sheet.views = [{ rightToLeft: true }];
+
+  for (const r of rows) {
+    sheet.addRow({
+      employeeName: r.employeeName ?? '',
+      employeeUsername: r.employeeUsername ?? '',
+      leaveTypeName: r.leaveTypeName ?? '',
+      requestDate: r.requestDate,
+      startDate: r.startDate,
+      endDate: r.endDate,
+      requestedDays: r.requestedDays,
+      status: statusAr[r.status] ?? r.status,
+      reason: r.reason ?? '',
+      rejectionReason: r.rejectionReason ?? '',
+      reviewerName: r.reviewerName ?? '',
+    });
+  }
+
+  const buffer = await workbook.xlsx.writeBuffer();
+  return Buffer.from(buffer);
 }
 
 export async function createRequest(
@@ -170,7 +240,10 @@ export async function createRequest(
   }
 
   if (requestedDays <= 0) {
-    throw new AppError('يجب أن يكون عدد أيام الإجازة يوم عمل واحداً على الأقل (تُستثنى عطلة نهاية الأسبوع)', 400);
+    throw new AppError(
+      'يجب أن يكون عدد أيام الإجازة يوم عمل واحداً على الأقل (تُستثنى عطلة نهاية الأسبوع)',
+      400,
+    );
   }
 
   const leaveType = await prisma.leaveType.findFirst({
@@ -232,7 +305,7 @@ export async function cancelRequest(userId: string, requestId: string) {
   return serializeRequest(updated);
 }
 
-async function assertCanReview(actorId: string, requestId: string) {
+async function loadReviewable(teamOwnerId: string, actorId: string, requestId: string) {
   const request = await prisma.leaveRequest.findUnique({
     where: { id: requestId },
     include: { user: true, leaveType: true },
@@ -240,13 +313,16 @@ async function assertCanReview(actorId: string, requestId: string) {
   if (!request) {
     throw new AppError('طلب الإجازة غير موجود', 404);
   }
-  if (request.user.managedById !== actorId) {
-    throw new AppError('يمكنك مراجعة طلبات موظفيك فقط', 403);
+  if (request.user.managedById !== teamOwnerId) {
+    throw new AppError('يمكنك مراجعة طلبات موظفي فريقك فقط', 403);
+  }
+  if (request.userId === actorId) {
+    throw new AppError('لا يمكنك مراجعة طلبك الخاص', 403);
   }
   return request;
 }
 
-export async function approveRequest(actorId: string, requestId: string) {
+export async function approveRequest(teamOwnerId: string, actorId: string, requestId: string) {
   return prisma.$transaction(async (tx) => {
     const request = await tx.leaveRequest.findUnique({
       where: { id: requestId },
@@ -256,8 +332,11 @@ export async function approveRequest(actorId: string, requestId: string) {
     if (!request) {
       throw new AppError('طلب الإجازة غير موجود', 404);
     }
-    if (request.user.managedById !== actorId) {
-      throw new AppError('يمكنك اعتماد طلبات موظفيك فقط', 403);
+    if (request.user.managedById !== teamOwnerId) {
+      throw new AppError('يمكنك اعتماد طلبات موظفي فريقك فقط', 403);
+    }
+    if (request.userId === actorId) {
+      throw new AppError('لا يمكنك اعتماد طلبك الخاص', 403);
     }
     if (request.status !== 'pending') {
       throw new AppError('يمكن اعتماد الطلبات المعلّقة فقط', 400);
@@ -296,7 +375,7 @@ export async function approveRequest(actorId: string, requestId: string) {
       },
       include: {
         leaveType: true,
-        user: { select: { id: true, name: true, email: true, managedById: true } },
+        user: { select: userSelect },
         reviewedBy: { select: { id: true, name: true } },
       },
     });
@@ -305,8 +384,13 @@ export async function approveRequest(actorId: string, requestId: string) {
   });
 }
 
-export async function rejectRequest(actorId: string, requestId: string, rejectionReason?: string) {
-  await assertCanReview(actorId, requestId);
+export async function rejectRequest(
+  teamOwnerId: string,
+  actorId: string,
+  requestId: string,
+  rejectionReason?: string,
+) {
+  await loadReviewable(teamOwnerId, actorId, requestId);
 
   const request = await prisma.leaveRequest.findUnique({ where: { id: requestId } });
   if (!request) {
@@ -326,7 +410,7 @@ export async function rejectRequest(actorId: string, requestId: string, rejectio
     },
     include: {
       leaveType: true,
-      user: { select: { id: true, name: true, email: true, managedById: true } },
+      user: { select: userSelect },
       reviewedBy: { select: { id: true, name: true } },
     },
   });

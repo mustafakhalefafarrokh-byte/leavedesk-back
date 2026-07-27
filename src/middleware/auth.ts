@@ -1,16 +1,21 @@
 import type { NextFunction, Request, Response } from 'express';
-import type { Role } from '@prisma/client';
+import type { PermissionCode, Role } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
+import { getTeamOwnerId, hasPermission, isSupervisorRole } from '../lib/permissions.js';
 import { verifyToken } from '../utils/jwt.js';
 import { AppError } from './errorHandler.js';
 
 export type AuthUser = {
   id: string;
   name: string;
-  email: string;
+  username: string;
+  email: string | null;
   role: Role;
   isActive: boolean;
   mustChangePassword: boolean;
+  managedById: string | null;
+  permissions: PermissionCode[];
+  teamOwnerId: string | null;
 };
 
 declare global {
@@ -29,21 +34,39 @@ export async function authenticate(req: Request, _res: Response, next: NextFunct
     }
 
     const payload = verifyToken(token);
-    const user = await prisma.user.findUnique({ where: { id: payload.sub } });
+    const user = await prisma.user.findUnique({
+      where: { id: payload.sub },
+      include: {
+        permissions: {
+          where: { isActive: true },
+          select: { permission: true },
+        },
+      },
+    });
 
     if (!user || !user.isActive) {
       throw new AppError('يلزم تسجيل الدخول', 401);
     }
 
-    req.user = {
+    const permissions = user.permissions.map((p) => p.permission);
+    const authUser: AuthUser = {
       id: user.id,
       name: user.name,
+      username: user.username,
       email: user.email,
       role: user.role,
       isActive: user.isActive,
       mustChangePassword: user.mustChangePassword,
+      managedById: user.managedById,
+      permissions,
+      teamOwnerId: getTeamOwnerId({
+        id: user.id,
+        role: user.role,
+        managedById: user.managedById,
+      }),
     };
 
+    req.user = authUser;
     next();
   } catch (err) {
     if (err instanceof AppError) {
@@ -68,6 +91,30 @@ export function requireRole(...roles: Role[]) {
   };
 }
 
+/** Supervisor role OR employee with one of the listed permissions. */
+export function requirePermission(...permissions: PermissionCode[]) {
+  return (req: Request, _res: Response, next: NextFunction) => {
+    if (!req.user) {
+      next(new AppError('يلزم تسجيل الدخول', 401));
+      return;
+    }
+    if (isSupervisorRole(req.user.role)) {
+      next();
+      return;
+    }
+    const ok = permissions.some((p) => hasPermission(req.user!, p));
+    if (!ok) {
+      next(new AppError('غير مصرح', 403));
+      return;
+    }
+    if (!req.user.teamOwnerId) {
+      next(new AppError('غير مصرح', 403));
+      return;
+    }
+    next();
+  };
+}
+
 export function requirePasswordChanged(req: Request, _res: Response, next: NextFunction) {
   if (req.user?.mustChangePassword) {
     next(new AppError('يجب تغيير كلمة المرور', 403));
@@ -76,6 +123,4 @@ export function requirePasswordChanged(req: Request, _res: Response, next: NextF
   next();
 }
 
-export function isSupervisor(role: Role) {
-  return role === 'manager' || role === 'branch_head';
-}
+export { isSupervisorRole };

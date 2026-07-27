@@ -1,8 +1,14 @@
-import { Router } from 'express';
-import { authenticate, requirePasswordChanged, requireRole } from '../../middleware/auth.js';
+import { Router, type Request } from 'express';
+import {
+  authenticate,
+  requirePasswordChanged,
+  requirePermission,
+  requireRole,
+} from '../../middleware/auth.js';
 import {
   createBranchHeadSchema,
   createEmployeeSchema,
+  setPermissionsSchema,
   updateBranchHeadSchema,
   updateEmployeeSchema,
 } from './users.schemas.js';
@@ -12,14 +18,18 @@ export const employeesRouter = Router();
 export const balancesRouter = Router();
 export const branchHeadsRouter = Router();
 
+function teamOwnerId(req: Request) {
+  return req.user!.teamOwnerId!;
+}
+
 employeesRouter.get(
   '/',
   authenticate,
   requirePasswordChanged,
-  requireRole('manager', 'branch_head'),
+  requirePermission('manage_employees', 'view_team_requests', 'approve_reject_requests'),
   async (req, res, next) => {
     try {
-      const employees = await usersService.listMyEmployees(req.user!.id);
+      const employees = await usersService.listMyEmployees(teamOwnerId(req));
       res.json({ employees });
     } catch (err) {
       next(err);
@@ -31,12 +41,26 @@ employeesRouter.post(
   '/',
   authenticate,
   requirePasswordChanged,
-  requireRole('manager', 'branch_head'),
+  requirePermission('manage_employees'),
   async (req, res, next) => {
     try {
       const body = createEmployeeSchema.parse(req.body);
-      const result = await usersService.createEmployee(req.user!.id, body);
+      const result = await usersService.createEmployee(teamOwnerId(req), body);
       res.status(201).json(result);
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+employeesRouter.get(
+  '/permissions-catalog',
+  authenticate,
+  requirePasswordChanged,
+  requireRole('manager', 'branch_head'),
+  async (_req, res, next) => {
+    try {
+      res.json({ permissions: usersService.listPermissionCatalog() });
     } catch (err) {
       next(err);
     }
@@ -47,10 +71,10 @@ employeesRouter.get(
   '/:id',
   authenticate,
   requirePasswordChanged,
-  requireRole('manager', 'branch_head'),
+  requirePermission('manage_employees', 'view_team_requests', 'approve_reject_requests'),
   async (req, res, next) => {
     try {
-      const employee = await usersService.getEmployee(req.user!.id, req.params.id);
+      const employee = await usersService.getEmployee(teamOwnerId(req), req.params.id);
       res.json({ employee });
     } catch (err) {
       next(err);
@@ -62,11 +86,11 @@ employeesRouter.patch(
   '/:id',
   authenticate,
   requirePasswordChanged,
-  requireRole('manager', 'branch_head'),
+  requirePermission('manage_employees'),
   async (req, res, next) => {
     try {
       const body = updateEmployeeSchema.parse(req.body);
-      const employee = await usersService.updateEmployee(req.user!.id, req.params.id, body);
+      const employee = await usersService.updateEmployee(teamOwnerId(req), req.params.id, body);
       res.json({ employee });
     } catch (err) {
       next(err);
@@ -78,10 +102,30 @@ employeesRouter.post(
   '/:id/regenerate-password',
   authenticate,
   requirePasswordChanged,
+  requirePermission('manage_employees'),
+  async (req, res, next) => {
+    try {
+      const result = await usersService.regeneratePassword(teamOwnerId(req), req.params.id);
+      res.json(result);
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+employeesRouter.put(
+  '/:id/permissions',
+  authenticate,
+  requirePasswordChanged,
   requireRole('manager', 'branch_head'),
   async (req, res, next) => {
     try {
-      const result = await usersService.regeneratePassword(req.user!.id, req.params.id);
+      const body = setPermissionsSchema.parse(req.body);
+      const result = await usersService.setEmployeePermissions(
+        req.user!.id,
+        req.params.id,
+        body.permissions,
+      );
       res.json(result);
     } catch (err) {
       next(err);

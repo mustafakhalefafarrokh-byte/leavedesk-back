@@ -20,25 +20,50 @@ enum LeaveRequestStatus {
   cancelled
 }
 
+enum PermissionCode {
+  view_team_requests
+  approve_reject_requests
+  manage_employees
+}
+
 model User {
-  id                 String         @id @default(cuid())
+  id                 String           @id @default(cuid())
   name               String
-  email              String         @unique
+  username           String           @unique
+  email              String?          @unique
   passwordHash       String
   role               Role
-  isActive           Boolean        @default(true)
-  mustChangePassword Boolean        @default(false)
+  isActive           Boolean          @default(true)
+  mustChangePassword Boolean          @default(false)
   managedById        String?
-  createdAt          DateTime       @default(now())
-  updatedAt          DateTime       @updatedAt
-  managedBy          User?          @relation("ManagedEmployees", fields: [managedById], references: [id])
-  employees          User[]         @relation("ManagedEmployees")
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+  managedBy          User?            @relation("ManagedEmployees", fields: [managedById], references: [id])
+  employees          User[]           @relation("ManagedEmployees")
   balances           UserBalance[]
-  leaveRequests      LeaveRequest[] @relation("EmployeeRequests")
-  reviewedRequests   LeaveRequest[] @relation("ReviewedBy")
+  leaveRequests      LeaveRequest[]   @relation("EmployeeRequests")
+  reviewedRequests   LeaveRequest[]   @relation("ReviewedBy")
+  permissions        UserPermission[] @relation("UserPermissions")
+  grantedPermissions UserPermission[] @relation("GrantedPermissions")
 
   @@index([managedById])
   @@index([role])
+}
+
+model UserPermission {
+  id          String         @id @default(cuid())
+  userId      String
+  permission  PermissionCode
+  grantedById String
+  isActive    Boolean        @default(true)
+  grantedAt   DateTime       @default(now())
+  revokedAt   DateTime?
+  user        User           @relation("UserPermissions", fields: [userId], references: [id])
+  grantedBy   User           @relation("GrantedPermissions", fields: [grantedById], references: [id])
+
+  @@unique([userId, permission])
+  @@index([userId])
+  @@index([grantedById])
 }
 
 model LeaveType {
@@ -88,4 +113,5 @@ model LeaveRequest {
   @@index([userId])
   @@index([status])
   @@index([startDate, endDate])
+  @@index([createdAt])
 }

@@ -1,26 +1,74 @@
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient, type Role } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 
 const prisma = new PrismaClient();
+
+async function upsertAccount(input: {
+  username: string;
+  email: string;
+  name: string;
+  role: Role;
+  passwordHash: string;
+  managedById?: string | null;
+}) {
+  const byUsername = await prisma.user.findUnique({ where: { username: input.username } });
+  if (byUsername) {
+    return prisma.user.update({
+      where: { id: byUsername.id },
+      data: {
+        name: input.name,
+        email: input.email,
+        role: input.role,
+        passwordHash: input.passwordHash,
+        mustChangePassword: false,
+        isActive: true,
+        managedById: input.managedById ?? null,
+      },
+    });
+  }
+
+  const byEmail = await prisma.user.findUnique({ where: { email: input.email } });
+  if (byEmail) {
+    return prisma.user.update({
+      where: { id: byEmail.id },
+      data: {
+        username: input.username,
+        name: input.name,
+        role: input.role,
+        passwordHash: input.passwordHash,
+        mustChangePassword: false,
+        isActive: true,
+        managedById: input.managedById ?? null,
+      },
+    });
+  }
+
+  return prisma.user.create({
+    data: {
+      username: input.username,
+      email: input.email,
+      name: input.name,
+      role: input.role,
+      passwordHash: input.passwordHash,
+      mustChangePassword: false,
+      managedById: input.managedById ?? null,
+    },
+  });
+}
 
 async function main() {
   const managerPassword = await bcrypt.hash('Manager123!', 10);
   const branchPassword = await bcrypt.hash('Branch123!', 10);
   const employeePassword = await bcrypt.hash('Employee123!', 10);
 
-  const manager = await prisma.user.upsert({
-    where: { email: 'manager@company.com' },
-    update: { role: 'manager', name: 'المدير العام', mustChangePassword: false, isActive: true },
-    create: {
-      name: 'المدير العام',
-      email: 'manager@company.com',
-      passwordHash: managerPassword,
-      role: 'manager',
-      mustChangePassword: false,
-    },
+  const manager = await upsertAccount({
+    username: 'manager',
+    email: 'manager@company.com',
+    name: 'المدير العام',
+    role: 'manager',
+    passwordHash: managerPassword,
   });
 
-  // Migrate legacy admin account if present
   await prisma.user.updateMany({
     where: { email: 'admin@company.com' },
     data: { role: 'manager', name: 'المدير العام' },
@@ -43,62 +91,32 @@ async function main() {
     leaveTypes.push(lt);
   }
 
-  const branchHead = await prisma.user.upsert({
-    where: { email: 'branch@company.com' },
-    update: {
-      role: 'branch_head',
-      name: 'رئيس فرع المحافظة',
-      mustChangePassword: false,
-      isActive: true,
-    },
-    create: {
-      name: 'رئيس فرع المحافظة',
-      email: 'branch@company.com',
-      passwordHash: branchPassword,
-      role: 'branch_head',
-      mustChangePassword: false,
-    },
+  const branchHead = await upsertAccount({
+    username: 'branch',
+    email: 'branch@company.com',
+    name: 'رئيس فرع المحافظة',
+    role: 'branch_head',
+    passwordHash: branchPassword,
   });
 
-  const managerEmployee = await prisma.user.upsert({
-    where: { email: 'emp-manager@company.com' },
-    update: {
-      role: 'employee',
-      managedById: manager.id,
-      name: 'موظف المدير',
-      mustChangePassword: false,
-      isActive: true,
-    },
-    create: {
-      name: 'موظف المدير',
-      email: 'emp-manager@company.com',
-      passwordHash: employeePassword,
-      role: 'employee',
-      managedById: manager.id,
-      mustChangePassword: false,
-    },
+  const managerEmployee = await upsertAccount({
+    username: 'emp_manager',
+    email: 'emp-manager@company.com',
+    name: 'موظف المدير',
+    role: 'employee',
+    passwordHash: employeePassword,
+    managedById: manager.id,
   });
 
-  const branchEmployee = await prisma.user.upsert({
-    where: { email: 'employee@company.com' },
-    update: {
-      role: 'employee',
-      managedById: branchHead.id,
-      name: 'موظف الفرع',
-      mustChangePassword: false,
-      isActive: true,
-    },
-    create: {
-      name: 'موظف الفرع',
-      email: 'employee@company.com',
-      passwordHash: employeePassword,
-      role: 'employee',
-      managedById: branchHead.id,
-      mustChangePassword: false,
-    },
+  const branchEmployee = await upsertAccount({
+    username: 'employee',
+    email: 'employee@company.com',
+    name: 'موظف الفرع',
+    role: 'employee',
+    passwordHash: employeePassword,
+    managedById: branchHead.id,
   });
 
-  // Manager employee: annual + sick only
   for (const lt of leaveTypes.filter((t) => ['إجازة سنوية', 'إجازة مرضية'].includes(t.typeName))) {
     await prisma.userBalance.upsert({
       where: { userId_leaveTypeId: { userId: managerEmployee.id, leaveTypeId: lt.id } },
@@ -112,7 +130,6 @@ async function main() {
     });
   }
 
-  // Branch employee: all leave types
   for (const lt of leaveTypes) {
     await prisma.userBalance.upsert({
       where: { userId_leaveTypeId: { userId: branchEmployee.id, leaveTypeId: lt.id } },
@@ -127,10 +144,10 @@ async function main() {
   }
 
   console.log('Seed complete');
-  console.log('Manager: manager@company.com / Manager123!');
-  console.log('Branch head: branch@company.com / Branch123!');
-  console.log('Branch employee: employee@company.com / Employee123!');
-  console.log('Manager employee: emp-manager@company.com / Employee123!');
+  console.log('Manager: manager / Manager123!');
+  console.log('Branch head: branch / Branch123!');
+  console.log('Branch employee: employee / Employee123!');
+  console.log('Manager employee: emp_manager / Employee123!');
 }
 
 main()
