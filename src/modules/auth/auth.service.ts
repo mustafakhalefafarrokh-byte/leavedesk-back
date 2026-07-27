@@ -28,14 +28,16 @@ function mapPublicUser(user: {
   };
 }
 
-export async function login(username: string, password: string) {
-  const normalized = username.trim().toLowerCase();
-  const user = await prisma.user.findUnique({
-    where: { username: normalized },
-    include: {
-      permissions: { where: { isActive: true }, select: { permission: true } },
-    },
-  });
+export async function login(identifier: string, password: string) {
+  const normalized = identifier.trim().toLowerCase();
+  const include = {
+    permissions: { where: { isActive: true }, select: { permission: true } },
+  } as const;
+
+  const user =
+    (await prisma.user.findUnique({ where: { username: normalized }, include })) ??
+    (await prisma.user.findUnique({ where: { email: normalized }, include }));
+
   if (!user || !user.isActive) {
     throw new AppError('اسم المستخدم أو كلمة المرور غير صحيحة', 401);
   }

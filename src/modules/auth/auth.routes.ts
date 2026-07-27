@@ -8,7 +8,8 @@ export const authRouter = Router();
 authRouter.post('/login', async (req, res, next) => {
   try {
     const body = loginSchema.parse(req.body);
-    const result = await authService.login(body.username, body.password);
+    const identifier = body.username ?? body.email!;
+    const result = await authService.login(identifier, body.password);
 
     res.cookie('token', result.token, {
       httpOnly: true,

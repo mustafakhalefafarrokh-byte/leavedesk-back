@@ -21,7 +21,6 @@
     "exceljs": "^4.4.0",
     "express": "^4.21.2",
     "jsonwebtoken": "^9.0.2",
-    "leave-management-system": "file:..",
     "zod": "^3.24.2"
   },
   "prisma": {
