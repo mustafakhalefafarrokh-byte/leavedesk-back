@@ -135,8 +135,8 @@ employeesRouter.put(
 
 balancesRouter.get('/me', authenticate, requirePasswordChanged, requireRole('employee'), async (req, res, next) => {
   try {
-    const balances = await usersService.getMyBalances(req.user!.id);
-    res.json({ balances });
+    const result = await usersService.getMyBalances(req.user!.id);
+    res.json(result);
   } catch (err) {
     next(err);
   }

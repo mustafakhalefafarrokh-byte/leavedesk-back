@@ -10,6 +10,10 @@ import { authRouter } from './modules/auth/auth.routes.js';
 import { dashboardRouter } from './modules/dashboard/dashboard.routes.js';
 import { leaveRequestsRouter } from './modules/leaveRequests/leaveRequests.routes.js';
 import { leaveTypesRouter } from './modules/leaveTypes/leaveTypes.routes.js';
+import {
+  hourlyLeaveRouter,
+  leavePolicyRouter,
+} from './modules/hourlyLeave/hourlyLeave.routes.js';
 import { balancesRouter, branchHeadsRouter, employeesRouter } from './modules/users/users.routes.js';
 
 export function createApp() {
@@ -40,6 +44,8 @@ export function createApp() {
   app.use('/api/branch-heads', branchHeadsRouter);
   app.use('/api/balances', balancesRouter);
   app.use('/api/leave-requests', leaveRequestsRouter);
+  app.use('/api/hourly-leave', hourlyLeaveRouter);
+  app.use('/api/leave-policy', leavePolicyRouter);
 
   app.use(errorHandler);
   return app;

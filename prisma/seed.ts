@@ -79,6 +79,7 @@ async function main() {
     { typeName: 'إجازة مرضية', defaultDays: 10 },
     { typeName: 'إجازة طارئة', defaultDays: 5 },
     { typeName: 'إجازة زواج', defaultDays: 5 },
+    { typeName: 'إجازة إدارية', defaultDays: 0 },
   ];
 
   const leaveTypes = [];
@@ -89,6 +90,24 @@ async function main() {
       create: def,
     });
     leaveTypes.push(lt);
+  }
+
+  const adminLeaveType = leaveTypes.find((t) => t.typeName === 'إجازة إدارية')!;
+  const existingPolicy = await prisma.leavePolicy.findFirst();
+  if (existingPolicy) {
+    await prisma.leavePolicy.update({
+      where: { id: existingPolicy.id },
+      data: {
+        adminLeaveTypeId: existingPolicy.adminLeaveTypeId || adminLeaveType.id,
+      },
+    });
+  } else {
+    await prisma.leavePolicy.create({
+      data: {
+        hoursPerAdminDay: 7,
+        adminLeaveTypeId: adminLeaveType.id,
+      },
+    });
   }
 
   const branchHead = await upsertAccount({
@@ -117,7 +136,10 @@ async function main() {
     managedById: branchHead.id,
   });
 
-  for (const lt of leaveTypes.filter((t) => ['إجازة سنوية', 'إجازة مرضية'].includes(t.typeName))) {
+  const managerTypes = leaveTypes.filter((t) =>
+    ['إجازة سنوية', 'إجازة مرضية', 'إجازة إدارية'].includes(t.typeName),
+  );
+  for (const lt of managerTypes) {
     await prisma.userBalance.upsert({
       where: { userId_leaveTypeId: { userId: managerEmployee.id, leaveTypeId: lt.id } },
       update: {},

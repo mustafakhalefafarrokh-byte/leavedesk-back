@@ -4,6 +4,7 @@ import { AppError } from '../../middleware/errorHandler.js';
 import { PERMISSIONS } from '../../lib/permissions.js';
 import { toDateOnlyString } from '../../utils/leaveDays.js';
 import { generateTempPassword, hashPassword } from '../../utils/passwords.js';
+import { getHourSummary } from '../hourlyLeave/hourlyLeave.service.js';
 
 function mapUser(user: {
   id: string;
@@ -130,6 +131,14 @@ export async function getEmployee(teamOwnerId: string, id: string) {
     throw new AppError('الموظف غير موجود أو غير تابع لك', 404);
   }
 
+  const [hourSummary, hourlyLeaveRequests] = await Promise.all([
+    getHourSummary(user.id),
+    prisma.hourlyLeaveRequest.findMany({
+      where: { userId: user.id },
+      orderBy: { createdAt: 'desc' },
+    }),
+  ]);
+
   return {
     ...mapUser(user),
     balances: user.balances.map((b) => ({
@@ -143,6 +152,18 @@ export async function getEmployee(teamOwnerId: string, id: string) {
     })),
     leaveTypeIds: user.balances.map((b) => b.leaveTypeId),
     permissions: user.permissions.map((p) => p.permission),
+    hourSummary,
+    hourlyLeaveRequests: hourlyLeaveRequests.map((r) => ({
+      id: r.id,
+      leaveDate: toDateOnlyString(r.leaveDate),
+      hours: Number(r.hours),
+      status: r.status,
+      reason: r.reason,
+      rejectionReason: r.rejectionReason,
+      daysGranted: r.daysGranted,
+      requestDate: toDateOnlyString(r.createdAt),
+      createdAt: r.createdAt,
+    })),
     leaveRequests: user.leaveRequests.map((r) => ({
       id: r.id,
       leaveTypeName: r.leaveType.typeName,
@@ -244,20 +265,26 @@ export async function regeneratePassword(teamOwnerId: string, id: string) {
 }
 
 export async function getMyBalances(userId: string) {
-  const balances = await prisma.userBalance.findMany({
-    where: { userId, leaveType: { isActive: true } },
-    include: { leaveType: true },
-    orderBy: { leaveType: { typeName: 'asc' } },
-  });
+  const [balances, hourSummary] = await Promise.all([
+    prisma.userBalance.findMany({
+      where: { userId, leaveType: { isActive: true } },
+      include: { leaveType: true },
+      orderBy: { leaveType: { typeName: 'asc' } },
+    }),
+    getHourSummary(userId),
+  ]);
 
-  return balances.map((b) => ({
-    id: b.id,
-    leaveTypeId: b.leaveTypeId,
-    leaveTypeName: b.leaveType.typeName,
-    totalDays: b.totalDays,
-    usedDays: b.usedDays,
-    remainingDays: b.totalDays - b.usedDays,
-  }));
+  return {
+    balances: balances.map((b) => ({
+      id: b.id,
+      leaveTypeId: b.leaveTypeId,
+      leaveTypeName: b.leaveType.typeName,
+      totalDays: b.totalDays,
+      usedDays: b.usedDays,
+      remainingDays: b.totalDays - b.usedDays,
+    })),
+    hourSummary,
+  };
 }
 
 export async function listBranchHeads() {

@@ -27,24 +27,27 @@ enum PermissionCode {
 }
 
 model User {
-  id                 String           @id @default(cuid())
-  name               String
-  username           String           @unique
-  email              String?          @unique
-  passwordHash       String
-  role               Role
-  isActive           Boolean          @default(true)
-  mustChangePassword Boolean          @default(false)
-  managedById        String?
-  createdAt          DateTime         @default(now())
-  updatedAt          DateTime         @updatedAt
-  managedBy          User?            @relation("ManagedEmployees", fields: [managedById], references: [id])
-  employees          User[]           @relation("ManagedEmployees")
-  balances           UserBalance[]
-  leaveRequests      LeaveRequest[]   @relation("EmployeeRequests")
-  reviewedRequests   LeaveRequest[]   @relation("ReviewedBy")
-  permissions        UserPermission[] @relation("UserPermissions")
-  grantedPermissions UserPermission[] @relation("GrantedPermissions")
+  id                    String               @id @default(cuid())
+  name                  String
+  username              String               @unique
+  email                 String?              @unique
+  passwordHash          String
+  role                  Role
+  isActive              Boolean              @default(true)
+  mustChangePassword    Boolean              @default(false)
+  managedById           String?
+  createdAt             DateTime             @default(now())
+  updatedAt             DateTime             @updatedAt
+  managedBy             User?                @relation("ManagedEmployees", fields: [managedById], references: [id])
+  employees             User[]               @relation("ManagedEmployees")
+  balances              UserBalance[]
+  leaveRequests         LeaveRequest[]       @relation("EmployeeRequests")
+  reviewedRequests      LeaveRequest[]       @relation("ReviewedBy")
+  permissions           UserPermission[]     @relation("UserPermissions")
+  grantedPermissions    UserPermission[]     @relation("GrantedPermissions")
+  hourBalance           UserHourBalance?
+  hourlyLeaveRequests   HourlyLeaveRequest[] @relation("EmployeeHourlyRequests")
+  reviewedHourlyRequests HourlyLeaveRequest[] @relation("HourlyReviewedBy")
 
   @@index([managedById])
   @@index([role])
@@ -75,6 +78,7 @@ model LeaveType {
   updatedAt   DateTime       @updatedAt
   balances    UserBalance[]
   requests    LeaveRequest[]
+  leavePolicy LeavePolicy?
 }
 
 model UserBalance {
@@ -113,5 +117,47 @@ model LeaveRequest {
   @@index([userId])
   @@index([status])
   @@index([startDate, endDate])
+  @@index([createdAt])
+}
+
+/** Singleton policy: hours needed to grant one administrative leave day. */
+model LeavePolicy {
+  id                String    @id @default(cuid())
+  hoursPerAdminDay  Int       @default(7)
+  adminLeaveTypeId  String    @unique
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  adminLeaveType    LeaveType @relation(fields: [adminLeaveTypeId], references: [id])
+}
+
+model UserHourBalance {
+  id           String   @id @default(cuid())
+  userId       String   @unique
+  pendingHours Decimal  @default(0) @db.Decimal(8, 2)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  user         User     @relation(fields: [userId], references: [id])
+}
+
+model HourlyLeaveRequest {
+  id              String             @id @default(cuid())
+  userId          String
+  leaveDate       DateTime
+  hours           Decimal            @db.Decimal(5, 2)
+  reason          String?
+  status          LeaveRequestStatus @default(pending)
+  rejectionReason String?
+  reviewedById    String?
+  reviewedAt      DateTime?
+  daysGranted     Int                @default(0)
+  hoursTowardDay  Decimal            @default(0) @db.Decimal(5, 2)
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  user            User               @relation("EmployeeHourlyRequests", fields: [userId], references: [id])
+  reviewedBy      User?              @relation("HourlyReviewedBy", fields: [reviewedById], references: [id])
+
+  @@index([userId])
+  @@index([status])
+  @@index([leaveDate])
   @@index([createdAt])
 }
